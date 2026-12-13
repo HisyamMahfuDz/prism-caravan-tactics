@@ -21,15 +21,18 @@ node serve.ts
 Opening `game/index.html` in desktop Chrome also works. On a phone, landscape is best;
 portrait shows a rotate prompt with a "Play anyway" option.
 
-## How it plays (v1.1)
+## How it plays (v1.2)
 
 - **Forecast + enemy intent:** hovering a foe shows the *exact* damage that will land,
   HP after, hit %, ☠ KO, and every modifier (flank +50%, high ground +25%, cover −25%).
   ⚠ chips telegraph every enemy's plan — destination, victim, exact damage — and the AI
   executes that same plan unless you spoil it. Kharum's 3×3 slam is marked a round ahead.
 - **Prism refraction:** Yara's and Ilyan's ranged shots bend through the first foe into
-  the next enemy in line for half damage, shown in the forecast before you commit.
-  Ilyan and hexers leave 🔥 Burn (3/round); Yara can ❄ Slow.
+  the next enemy in line for half damage, shown in the forecast (with the beam path
+  drawn) before you commit. The tutorial battle stages two shardlings in a perfect
+  line so step 3 *is* the refraction shot — you cannot finish the tutorial without
+  seeing the signature mechanic. Ilyan and hexers leave 🔥 Burn (3/round); Yara can ❄ Slow.
+  On touch, first tap shows the forecast, second tap confirms the attack.
 - **Grid & terrain (12×9):** cover −20/30% enemy hit and −25% damage, high dunes +1 range
   and +25% damage, sun shrines heal, water and crystals block. Pathfound movement.
 - **Heroes:** move once + act once per round, in any order; Undo (button or U) until they

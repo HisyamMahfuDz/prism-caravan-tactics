@@ -78,3 +78,18 @@ Esc cancel, F fullscreen, M mute. Three missions, stars, unlocks saved locally.
   frames min luminance ~111 (no dark frames), viewport matrix 8 sizes
   centred + portrait rotate overlay, zero console errors.
 - Screenshots refreshed via ?shot=forecast / ?shot=prism presets.
+
+- v1.2 (13 Dec, Claude round-2 last fix): tutorial redesigned so refraction
+  MUST happen — Ilyan starts west of two shardlings in line (4,5)->(6,5),
+  step 2 moves to the glowing tile (2,5), step 3 is the refraction shot
+  with explicit hint + REFRACT forecast line + drawn beam path + split-fan
+  beam on hit. Guided lock until refraction lands (only Ilyan acts, END
+  TURN/abilities wait, Undo always recovers a wrong move); tutorial shot is
+  a labelled 100% sure shot so a miss can never eat the lesson. Touch:
+  tap = forecast, tap again = attack (pointerType-keyed). Campaign enemy
+  phase defaults 2x (tutorial 1x); measured enemy phase: tutorial 2.7s,
+  campaign 1.3-2.1s. Fixed stale tweens surviving mission restart and a
+  double finishEnemy round-skip. Tests: autotactics 33/0 (incl. tutorial
+  alignment, 20/20 forecast==landed, telegraph spoil/replan), CDP browser
+  28/0 (guided tutorial clicks incl. wrong hero/move + undo, touch
+  tap-forecast, viewport matrix, anti-flicker, localStorage blocked).

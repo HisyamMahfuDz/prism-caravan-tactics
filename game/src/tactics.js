@@ -1,4 +1,4 @@
-// Prism Caravan v1.1 — pure tactics logic, no DOM, no canvas.
+// Prism Caravan v1.2 — pure tactics logic, no DOM, no canvas.
 // Everything the player is *shown* before committing (damage forecast, enemy
 // intent telegraphs) is computed here, and combat resolution calls the exact
 // same functions, so a forecast can never lie about the damage that lands.

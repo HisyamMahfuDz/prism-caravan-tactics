@@ -4,9 +4,9 @@
 // entrance fades happen only when the screen changes, and expensive effects are skipped
 // on touch devices. Animation uses hand-written eased tweens (GSAP principles, no CDN):
 // power-out easing for settling, back-out overshoot for pops, staggered entrances.
-import { W, H, COLS, ROWS, TILE, BOARD, VERSION, TERRAIN, HEROES, FOES, MISSIONS } from './data.js?v=2';
-import { sfx, setMuted, isMuted } from './audio.js?v=2';
-import { forecast, planIntent, planStillLegal, applyBurn, applySlow, UPGRADES, upgradeBonuses } from './tactics.js?v=2';
+import { W, H, COLS, ROWS, TILE, BOARD, VERSION, TERRAIN, HEROES, FOES, MISSIONS } from './data.js?v=3';
+import { sfx, setMuted, isMuted } from './audio.js?v=3';
+import { forecast, planIntent, planStillLegal, applyBurn, applySlow, UPGRADES, upgradeBonuses } from './tactics.js?v=3';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -65,6 +65,7 @@ const G = {
   showHelp:false, result:null, kills:0, damageDealt:0, healsDone:0, deaths:0, undo:null,
   abilityTiles:[], preview:null, message:'', frame:0,
   intents:[], speed:1, paused:false, tutorialBattle:false, upgradePicked:false, mouse:null, buttons:[],
+  tutorialRefracted:false, confirmTarget:null,
 };
 let uid = 1;
 function makeHero(def, x, y){
@@ -93,12 +94,15 @@ function say(msg){ statusEl.textContent = msg; G.message = msg; }
 function startMission(i, keepTutorial=true){
   G.mission = i; const m = mission();
   G.tutorialBattle = false; G.upgradePicked = false; G.paused = false;
+  // Campaign enemy phases have 8-10 foes: at 1x they run past ~8s, so the
+  // campaign default is 2x (toggle stays). Tutorial stays 1x to learn.
+  G.speed = 2; G.confirmTarget = null;
   G.units = [
     ...HEROES.map((h,j)=>makeHero(h, m.heroes[j][0], m.heroes[j][1])),
     ...m.foes.map(f=>makeFoe(f[0], f[1], f[2])),
   ];
   G.round = 1; G.phase = 'player'; G.selected = heroes()[0]; G.cursor = {x:G.selected.x, y:G.selected.y};
-  G.mode = 'move'; G.log = []; G.particles = []; G.floaters = []; G.projectiles = []; G.queue = [];
+  G.mode = 'move'; G.log = []; G.particles = []; G.floaters = []; G.projectiles = []; G.queue = []; G.tweens = [];
   G.busy = false; G.result = null; G.kills = 0; G.damageDealt = 0; G.healsDone = 0; G.deaths = 0; G.undo = null;
   G.tutorial = keepTutorial ? 1 : 0;
   setScreen('battle');
@@ -108,23 +112,36 @@ function startMission(i, keepTutorial=true){
   say(`${m.title}. ${m.objective}`);
   refreshIntents(); refreshPreview();
 }
-// First battle as tutorial (Claude: 3v2, one contextual sentence per step,
-// first real action inside 20 seconds of the title screen).
+// First battle as tutorial (3v2, one contextual sentence per step, first
+// real action inside 20 seconds). v1.2: the layout FORCES the signature
+// mechanic inside 90 seconds — Ilyan starts on the dune west of two
+// shardlings standing in a perfect line (4,5) -> (6,5). Step 2 moves him
+// to the glowing tile (2,5), step 3 is the refraction shot itself: the
+// forecast shows the REFRACT line before commit and the beam visibly bends
+// through the front foe into the one behind. Until refraction lands, only
+// Ilyan may act and END TURN waits, so a wrong click can never spoil the
+// alignment or soft-lock the lesson; Undo is always available.
+const TUT_MARK = { x:2, y:5 };
+function tutHero(){ return G.units.find(u => u.id === 'mage' && !u.dead) || null; }
+function tutFront(){ return foes().slice().sort((a,b)=>a.x-b.x)[0] || null; }
+function tutLocked(){ return G.tutorialBattle && !G.tutorialRefracted && G.tutorial >= 1 && G.tutorial < 4; }
 function startTutorial(){
   G.mission = 0; G.tutorialBattle = true; G.upgradePicked = true; G.paused = false;
+  G.speed = 1; G.tutorialRefracted = false; G.confirmTarget = null;
   G.units = [
-    makeHero(HEROES[0], 2, 4), makeHero(HEROES[1], 1, 3), makeHero(HEROES[2], 1, 5),
-    makeFoe('shardling', 5, 4), makeFoe('shardling', 6, 3),
+    makeHero(HEROES[0], 1, 4), makeHero(HEROES[1], 1, 3), makeHero(HEROES[2], 1, 5),
+    makeFoe('shardling', 4, 5), makeFoe('shardling', 6, 5),
   ];
-  G.round = 1; G.phase = 'player'; G.selected = heroes()[0];
-  G.cursor = {x:G.selected.x, y:G.selected.y};
-  G.mode = 'move'; G.log = []; G.particles = []; G.floaters = []; G.projectiles = []; G.queue = [];
+  G.round = 1; G.phase = 'player'; G.selected = null;
+  const ilyan = tutHero();
+  G.cursor = {x:ilyan.x, y:ilyan.y}; G.hover = null;
+  G.mode = 'move'; G.log = []; G.particles = []; G.floaters = []; G.projectiles = []; G.queue = []; G.tweens = [];
   G.busy = false; G.result = null; G.kills = 0; G.damageDealt = 0; G.healsDone = 0; G.deaths = 0; G.undo = null;
   G.tutorial = 1;
   setScreen('battle');
   showBanner('TUTORIAL · YOUR MOVE', '#1b998b');
-  log('Tutorial: shatter both shardlings. ⚠ = where they will strike.', '#7bf1d3');
-  say('Tutorial battle. Select a hero.');
+  log('Tutorial: two shardlings in a line — perfect for prism refraction. ✦', '#7bf1d3');
+  say('Tutorial battle. Select Ilyan, the Prism Mage.');
   refreshIntents(); refreshPreview();
 }
 // Telegraphs: plan every foe's intent with the shared utility scorer.
@@ -198,7 +215,17 @@ function effRange(u){
   return [u.range[0], u.range[1] + (u.range[1] > 1 ? high : 0)];
 }
 // Forecast and resolution share tactics.js forecast(): shown damage is exact.
-function forecastFor(att, def){ return forecast(att, def, { terrainAt: terr, units: G.units }); }
+// One honest exception: the guided tutorial shot cannot miss, and the
+// forecast SAYS so (100% + label) instead of quietly rigging the roll —
+// refraction must happen in the first 90 seconds, never lost to a 9% miss.
+function forecastFor(att, def){
+  const fc = forecast(att, def, { terrainAt: terr, units: G.units });
+  if (G.tutorialBattle && !G.tutorialRefracted && att.side === 'hero' && fc.refract){
+    fc.hit = 100;
+    fc.mods = [...fc.mods, { label:'TUTORIAL SURE SHOT', good:true }];
+  }
+  return fc;
+}
 function hitChance(att, def){ return forecastFor(att, def).hit; }
 function damageOf(att, def){ return forecastFor(att, def).dmg; }
 function targetsInRange(u){
@@ -281,15 +308,25 @@ function attack(att, def, opts={}){
         applySlow(def, 1);
         log(`❄ ${def.name} is slowed (-10% hit next round).`, '#a8dadc');
       }
-      // REFRACTION: the beam bends through the crystal body to the next foe
+      // REFRACTION: the beam bends through the crystal body to the next foe.
+      // The projectile carries its bend origin so drawBoard can paint the
+      // full iconic beam: attacker -> front foe -> split fan -> back foe.
       if (fc.refract && !fc.refract.target.dead){
         const rt = fc.refract.target, rc = tileCenter(rt.x, rt.y);
-        G.projectiles.push({x:b.x,y:b.y-18,tx:rc.x,ty:rc.y-18,t:0,color:'#7bf1d3',kind:'refract'});
+        G.projectiles.push({x:b.x,y:b.y-18,ox:a.x,oy:a.y-18,bx:b.x,by:b.y-18,
+          tx:rc.x,ty:rc.y-18,t:0,color:'#7bf1d3',kind:'refract'});
+        burst(b.x, b.y-18, '#7bf1d3', 22, 3.4, 5);
         sfx.magic();
-        tween(0.22, ()=>{}, ()=>{
+        tween(0.3, ()=>{}, ()=>{
           if (!rt.dead){
-            floater(rc.x, rc.y-58, 'REFRACT!', '#7bf1d3', 20);
+            floater(rc.x, rc.y-58, '✦ REFRACT!', '#7bf1d3', 24);
             hurt(rt, fc.refract.dmg, att, 'prism refraction');
+          }
+          if (G.tutorialBattle && !G.tutorialRefracted){
+            G.tutorialRefracted = true; G.tutorial = 4;
+            showBanner('✦ PRISM REFRACTION!', '#5b5bd6');
+            log('✦ Refraction: sebagian damage menembus ke musuh di belakang!', '#7bf1d3');
+            say('Prism refraction! Part of the damage pierced through to the foe behind.');
           }
           refreshIntents();
         });
@@ -420,6 +457,10 @@ function enemyAct(u, done){
 }
 function endPlayerTurn(){
   if (G.phase!=='player' || G.busy || G.screen!=='battle') return;
+  if (tutLocked()){
+    say('Tutorial: land the refraction shot first — select Ilyan, step to the glowing tile, shoot the front Shardling.');
+    sfx.error(); return;
+  }
   G.phase='enemy'; G.busy=true; G.mode='move'; G.abilityTiles=[]; G.undo=null;
   if (G.tutorial===4) G.tutorial=0;
   tickBurn('foe');
@@ -441,6 +482,7 @@ function endPlayerTurn(){
 }
 function finishEnemy(){
   if (G.screen!=='battle') return;
+  if (G.phase!=='enemy') return; // idempotent: a stray tween can never skip a round
   if (checkEnd()) return;
   G.round++;
   if (G.round > mission().limit){ lose('The sun set on the caravan. Turn limit reached.'); return; }
@@ -848,10 +890,69 @@ function drawBoard(t){
       rr(BOARD.x+G.hover.x*TILE+5,BOARD.y+G.hover.y*TILE+5,TILE-10,TILE-10,9); ctx.stroke();
     }
   }
+  // tutorial guidance markers: who to click, where to step, who to shoot.
+  // Drawn on the board itself (game-ui-ux: teach in place, not in a manual).
+  if (G.tutorialBattle && G.screen==='battle' && G.phase==='player' && !G.tutorialRefracted){
+    const ilyan=tutHero(), front=tutFront(), pulse=.55+Math.sin(t*6)*.25;
+    if (G.tutorial===1 && ilyan){
+      const c=tileCenter(ilyan.x,ilyan.y);
+      ctx.strokeStyle=`rgba(123,241,211,${pulse+.3})`; ctx.lineWidth=4;
+      ctx.beginPath(); ctx.arc(c.x,c.y-6,34+Math.sin(t*6)*4,0,7); ctx.stroke();
+      text('▼ ILYAN',c.x,c.y-62,17,'#7bf1d3','center');
+    }
+    if (G.tutorial===2){
+      const mx=BOARD.x+TUT_MARK.x*TILE, my=BOARD.y+TUT_MARK.y*TILE;
+      ctx.fillStyle=`rgba(123,241,211,${pulse*.55})`; rr(mx+4,my+4,TILE-8,TILE-8,10); ctx.fill();
+      ctx.strokeStyle='#7bf1d3'; ctx.lineWidth=3.4; rr(mx+4,my+4,TILE-8,TILE-8,10); ctx.stroke();
+      text('▼ STEP HERE',mx+28,my-12,15,'#7bf1d3','center');
+    }
+    if (G.tutorial===3 && front && foes().length>1){
+      const a=tileCenter(front.x,front.y), back=foes().find(f=>f!==front), b=tileCenter(back.x,back.y);
+      ctx.strokeStyle=`rgba(123,241,211,${pulse})`; ctx.lineWidth=3; ctx.setLineDash([8,6]);
+      ctx.lineDashOffset=-t*30;
+      ctx.beginPath(); ctx.moveTo(a.x,a.y-18); ctx.lineTo(b.x,b.y-18); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle='rgba(10,38,52,.92)'; rr(a.x-104,a.y+34,208,30,15); ctx.fill();
+      ctx.strokeStyle='#7bf1d3'; ctx.lineWidth=2; rr(a.x-104,a.y+34,208,30,15); ctx.stroke();
+      text('✦ SHOOT THE FRONT ONE',a.x,a.y+50,16,'#7bf1d3','center');
+      text('✦',b.x,b.y-56,22,'#7bf1d3','center');
+    }
+  }
   // units sorted by row for depth
   for(const u2 of G.units.filter(x=>!x.dead).slice().sort((a,b)=>a.py-b.py)) drawUnit(u2,t);
-  // projectiles
+  // refraction preview beam: while the forecast is up, the exact path the
+  // beam will take is already drawn — attacker -> front foe -> back foe.
+  if (G.preview && G.preview.refract && G.phase==='player' && G.selected){
+    const a=tileCenter(G.selected.x,G.selected.y), b=tileCenter(G.preview.target.x,G.preview.target.y),
+          c=tileCenter(G.preview.refract.target.x,G.preview.refract.target.y);
+    ctx.save(); ctx.lineCap='round';
+    ctx.strokeStyle='rgba(123,241,211,.45)'; ctx.lineWidth=9;
+    ctx.beginPath(); ctx.moveTo(a.x,a.y-18); ctx.lineTo(b.x,b.y-18); ctx.lineTo(c.x,c.y-18); ctx.stroke();
+    ctx.strokeStyle='rgba(255,255,255,.9)'; ctx.lineWidth=2.6; ctx.setLineDash([10,7]);
+    ctx.lineDashOffset=-t*46;
+    ctx.beginPath(); ctx.moveTo(a.x,a.y-18); ctx.lineTo(b.x,b.y-18); ctx.lineTo(c.x,c.y-18); ctx.stroke();
+    ctx.setLineDash([]);
+    drawCrystal(b.x,b.y-14,15,'#7bf1d3',1);
+    text(`✦ REFRACT ${G.preview.refract.dmg}`,(b.x+c.x)/2,(b.y+c.y)/2-42,16,'#7bf1d3','center');
+    ctx.restore();
+  }
+  // projectiles; a refract projectile paints the whole bent beam + split fan
   for(const p of G.projectiles){
+    if (p.kind==='refract' && p.bx!==undefined){
+      ctx.save(); ctx.lineCap='round';
+      const fan=['#ff6b6b','#ffd166','#7bf1d3','#48cae4','#e0aaff'];
+      fan.forEach((col,i)=>{
+        ctx.strokeStyle=col; ctx.globalAlpha=.85; ctx.lineWidth=5;
+        ctx.beginPath(); ctx.moveTo(p.bx,p.by);
+        ctx.lineTo(p.x,p.y+(i-2)*9); ctx.stroke();
+      });
+      ctx.globalAlpha=1;
+      ctx.strokeStyle='rgba(123,241,211,.55)'; ctx.lineWidth=15;
+      ctx.beginPath(); ctx.moveTo(p.ox,p.oy); ctx.lineTo(p.bx,p.by); ctx.lineTo(p.x,p.y); ctx.stroke();
+      ctx.strokeStyle='#ffffff'; ctx.lineWidth=4.5;
+      ctx.beginPath(); ctx.moveTo(p.ox,p.oy); ctx.lineTo(p.bx,p.by); ctx.lineTo(p.x,p.y); ctx.stroke();
+      drawCrystal(p.bx,p.by+4,17,'#7bf1d3',1);
+      ctx.restore();
+    }
     ctx.strokeStyle=p.color; ctx.lineWidth=4; ctx.lineCap='round';
     ctx.beginPath(); ctx.moveTo(p.x,p.y); ctx.lineTo(p.x-(p.tx-p.x)*.09,p.y-(p.ty-p.y)*.09+8); ctx.stroke();
     ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(p.x,p.y,5,0,7); ctx.fill();
@@ -896,12 +997,12 @@ function drawSidePanel(t){
   const x=724,y=88,w=532,h=504;
   panel(x,y,w,h);
   const m=mission();
-  text(m.title,x+22,y+28,23,'#ffe66d','left');
-  text(m.place,x+w-22,y+28,15,'#7bf1d3','right','normal');
+  text(G.tutorialBattle?'Tutorial Battle':m.title,x+22,y+28,23,'#ffe66d','left');
+  text(G.tutorialBattle?'Prism Refraction 101':m.place,x+w-22,y+28,15,'#7bf1d3','right','normal');
   // objective banner
   ctx.fillStyle='#7f1d3a'; rr(x+18,y+46,w-36,44,11); ctx.fill();
   text('⚑ OBJECTIVE',x+34,y+60,13,'#ffb3c6','left');
-  text(m.objective,x+34,y+79,17,'#fff','left');
+  text(G.tutorialBattle?'Refract through both shardlings ✦':m.objective,x+34,y+79,17,'#fff','left');
   text(`Par ${m.par} · Limit ${m.limit}`,x+w-34,y+68,14,'#ffe9c9','right');
   const u=G.selected;
   if(u){
@@ -956,7 +1057,9 @@ function drawSidePanel(t){
       sfx.click(); } },
     {disabled:!canAct||sel.acted||sel.cd>0,color:G.mode==='ability'?'#b5179e':'#5b5bd6',size:16});
   btn(x+188,by,158,48,'↩ Undo Move',()=>{
-    if(G.undo){ const un=G.undo.unit; un.x=G.undo.x; un.y=G.undo.y; un.px=un.x; un.py=un.y; un.moved=false; G.undo=null; log(`${un.name} steps back.`); refreshIntents(); sfx.click(); }
+    if(G.undo){ const un=G.undo.unit; un.x=G.undo.x; un.y=G.undo.y; un.px=un.x; un.py=un.y; un.moved=false; G.undo=null;
+      if(tutLocked()&&un.id==='mage') G.tutorial=2;
+      log(`${un.name} steps back.`); refreshIntents(); refreshPreview(); sfx.click(); }
   },{disabled:!canAct||!G.undo||sel.acted,color:'#0077b6'});
   btn(x+358,by,156,48,'⏭ END TURN',()=>endPlayerTurn(),{disabled:G.phase!=='player'||G.busy,color:'#c9184a',size:18});
   btn(x+18,by+56,158,42,'? Help',()=>{G.showHelp=!G.showHelp;sfx.click();},{color:'#175873',size:16});
@@ -999,7 +1102,7 @@ function drawPartyBar(t){
   text('KEYS',lx,662,13,'#7bf1d3','left');
   wrapText('Arrows/WASD cursor · Enter select · Tab next hero · 1 ability · Space/E end turn · Esc cancel · F fullscreen',
     lx,686,232,13,'#e8f6f3',18);
-  text(G.message||'',lx,756,12.5,'#ffe66d','left','normal');
+  wrapText(G.message||'',lx,742,232,12.5,'#ffe66d',16,'left','normal');
 }
 function drawBanner(t){
   if(!G.banner) return;
@@ -1015,18 +1118,28 @@ function drawBanner(t){
 }
 function drawTutorial(){
   if(!G.tutorial || G.screen!=='battle') return;
-  const steps=[
+  // Tutorial battle: step 3 IS the refraction shot, with the explicit line.
+  // Campaign hints keep the generic wording (no staged alignment there).
+  const steps = G.tutorialBattle ? [
+    '1 · Click ILYAN, the Prism Mage (glowing ring). Blue tiles = move, red = attack range.',
+    '2 · Move Ilyan onto the glowing tile. Wrong tile? ↩ Undo works until you attack.',
+    '3 · Shoot the FRONT Shardling! Refraction: sebagian damage menembus ke musuh di belakang! Forecast shows the ✦ REFRACT line first.',
+    '4 · ✦ That is prism refraction! Now finish both: ⚠ chips are enemy intent — spoil their plan, then END TURN.',
+  ] : [
     '1 · Click a hero (or Tab). Blue tiles = move, red ring = attack range.',
     '2 · Click a blue tile to move. ↩ Undo works until you attack.',
-    '3 · Hover a foe: forecast shows exact damage, HP after, even ☠ KO.',
+    '3 · Hover a foe: forecast shows exact damage, HP after, even ☠ KO. Yara/Ilyan shots refract ✦ through to the foe behind!',
     '4 · ⚠ chips are enemy intent — spoil their plan, then END TURN!',
   ];
   panel(190,470,620,118,'rgba(253,246,227,.97)','#e4572e');
-  text('HOW TO PLAY',220,496,15,'#c9184a','left');
-  wrapText(steps[G.tutorial-1],220,524,520,17,'#17323f',22,'left','bold');
-  btn(660,522,126,46,G.tutorial>=4?'Got it ✓':'Next ▶',()=>{
-    G.tutorial++; if(G.tutorial>4) G.tutorial=0; sfx.click();
-  },{size:16});
+  text(G.tutorialBattle?'TUTORIAL — PRISM REFRACTION':'HOW TO PLAY',220,496,15,'#c9184a','left');
+  wrapText(steps[G.tutorial-1],220,524,tutLocked()?452:520,17,'#17323f',22,'left','bold');
+  // No skipping past the refraction lesson; after it lands, Got it closes.
+  if (!tutLocked())
+    btn(660,522,126,46,G.tutorial>=4?'Got it ✓':'Next ▶',()=>{
+      G.tutorial++; if(G.tutorial>4) G.tutorial=0; sfx.click();
+    },{size:16});
+  else text(`STEP ${G.tutorial}/4`,748,545,16,'#c9184a','center');
 }
 function drawHelp(){
   if(!G.showHelp) return;
@@ -1212,7 +1325,13 @@ function render(){
 // ---------- input ----------
 function selectUnit(u){
   if(!u||u.dead) return;
-  G.selected=u; G.cursor={x:u.x,y:u.y}; G.mode='move'; G.abilityTiles=[];
+  // Guided tutorial: Ilyan first, so the staged refraction cannot be spoiled.
+  if (tutLocked() && u.side==='hero' && u.id!=='mage'){
+    say('Tutorial: Ilyan first — click the Prism Mage with the glowing ring.');
+    sfx.error(); return;
+  }
+  G.selected=u; G.cursor={x:u.x,y:u.y}; G.mode='move'; G.abilityTiles=[]; G.confirmTarget=null;
+  if (tutLocked() && u.id==='mage' && G.tutorial===1) G.tutorial=2;
   sfx.select(); say(`${u.name}, ${u.role}. HP ${u.hp}/${u.maxHp}.`);
   refreshPreview();
 }
@@ -1221,6 +1340,7 @@ function boardClick(x,y){
   G.cursor={x,y};
   const u=G.selected, occ=unitAt(x,y);
   if(G.mode==='ability' && u && u.side==='hero'){
+    if(tutLocked()){ say('Tutorial: basic shot first — abilities unlock after refraction.'); sfx.error(); G.mode='move'; return; }
     if(useAbility(u,x,y)){ refreshPreview(); }
     return;
   }
@@ -1229,17 +1349,41 @@ function boardClick(x,y){
   if(occ && occ.side==='foe'){
     if(u.acted){ say(`${u.name} has already acted.`); sfx.error(); return; }
     const [lo,hi]=effRange(u), d=dist(u,occ);
-    if(u.id==='healer' && false) return;
-    if(d>=lo&&d<=hi){ attack(u,occ); G.undo=null; }
+    if(d>=lo&&d<=hi){
+      // Touch has no hover: first tap shows the exact forecast (incl. the
+      // REFRACT line + beam), second tap on the same foe confirms. Keyed on
+      // the real pointerType, so a mouse click (forecast already on hover)
+      // attacks immediately even on hybrid/touch-capable laptops.
+      if (G.pointerType==='touch' && G.confirmTarget!==occ){
+        G.confirmTarget=occ; G.hover={x,y}; refreshPreview(); sfx.click();
+        say(G.preview && G.preview.refract
+          ? `Forecast: ${G.preview.dmg} dmg, ✦ refract ${G.preview.refract.dmg} to ${G.preview.refract.target.name}. Tap again to shoot!`
+          : `Forecast: ${G.preview?G.preview.hit+'% · '+G.preview.dmg+' dmg':''}. Tap again to attack.`);
+        return;
+      }
+      G.confirmTarget=null; attack(u,occ); G.undo=null;
+    }
     else { say(`${occ.name} is at range ${d}; ${u.name} reaches ${lo}–${hi}. Move closer (blue tiles).`); sfx.error(); selectUnit(occ); G.selected=u; }
     return;
   }
   // heal ally by clicking them with Noor selected? Heroes select instead; Sunwell covers healing.
   if(!u.moved){
     if(reachable(u).has(key(x,y))){
-      G.busy=true;
-      moveUnit(u,x,y,()=>{ G.busy=false; log(`${u.name} moves to ${terr(x,y).name}.`); refreshIntents(); refreshPreview(); });
-      if(G.tutorial===2) G.tutorial=3;
+      G.busy=true; G.confirmTarget=null;
+      moveUnit(u,x,y,()=>{
+        G.busy=false; log(`${u.name} moves to ${terr(x,y).name}.`);
+        // Tutorial step 2 completes only from a tile where the refraction
+        // forecast actually exists; otherwise the hint stays and Undo (or
+        // shooting from a still-aligned tile) recovers — never a soft-lock.
+        if (tutLocked() && u.id==='mage'){
+          const front=tutFront();
+          const aligned = front && dist(u,front)>=effRange(u)[0] && dist(u,front)<=effRange(u)[1]
+            && !!forecastFor(u,front).refract;
+          if (aligned){ G.tutorial=3; say('Now shoot the front Shardling — watch the beam refract!'); }
+          else say('Not aligned: Undo (↩) and step onto the glowing tile, so both shardlings line up behind each other.');
+        } else if (G.tutorial===2) G.tutorial=3;
+        refreshIntents(); refreshPreview();
+      });
     } else { say('That tile is out of move range or blocked.'); sfx.error(); }
   } else say(`${u.name} has already moved. Attack, use ability, or pick another hero (Tab).`);
   refreshPreview();
@@ -1256,7 +1400,7 @@ canvas.addEventListener('pointermove',e=>{
 });
 canvas.addEventListener('pointerdown',e=>{
   e.preventDefault();
-  const p=pointerPos(e); G.mouse=p;
+  const p=pointerPos(e); G.mouse=p; G.pointerType=e.pointerType||'mouse';
   // buttons first (topmost registered last)
   for(let i=G.buttons.length-1;i>=0;i--){
     const b=G.buttons[i];
@@ -1264,7 +1408,7 @@ canvas.addEventListener('pointerdown',e=>{
   }
   const bx=Math.floor((p.x-BOARD.x)/TILE), by=Math.floor((p.y-BOARD.y)/TILE);
   if(bx>=0&&by>=0&&bx<COLS&&by<ROWS){
-    if(G.tutorial===1) G.tutorial=2;
+    // step 1 advances in selectUnit (only a real Ilyan click counts)
     boardClick(bx,by);
   }
 });
@@ -1307,6 +1451,7 @@ window.addEventListener('keydown',e=>{
     const u=G.selected;
     if(G.undo && u && !u.acted){ const un=G.undo.unit;
       un.x=G.undo.x; un.y=G.undo.y; un.px=un.x; un.py=un.y; un.moved=false; G.undo=null;
+      if(tutLocked()&&un.id==='mage') G.tutorial=2;
       log(`${un.name} steps back.`); refreshIntents(); refreshPreview(); sfx.click(); }
   }
   else if(k==='x'){ G.speed=G.speed>=4?1:G.speed*2; say(`Enemy phase speed ${G.speed}x`); sfx.click(); }
@@ -1358,6 +1503,7 @@ window.render_game_to_text=()=>JSON.stringify({
   cursor:G.cursor, log:G.log.slice(0,3).map(l=>l.msg),
   result:G.result, unlocked, stars, upgrades:upgradesOwned,
   speed:G.speed, paused:G.paused, tutorialBattle:G.tutorialBattle,
+  tutorial:G.tutorial, tutorialRefracted:G.tutorialRefracted, message:G.message,
   forecast:G.preview?{target:G.preview.target.name,hit:G.preview.hit,dmg:G.preview.dmg,
     hpAfter:G.preview.hpAfter,ko:G.preview.ko,mods:G.preview.mods.map(m=>m.label),
     refract:G.preview.refract?{target:G.preview.refract.target.name,dmg:G.preview.refract.dmg}:null}:null,
@@ -1445,11 +1591,16 @@ function stageShot(name){
     log('🔥 Burning foes take 3 at their phase start.','#ffb703');
     G.banner=null;
   } else if(name==='tutorial'){
+    // step-3 moment: Ilyan on the glowing tile, forecast + refract beam up
     startTutorial();
+    const ilyan=tutHero();
+    ilyan.x=TUT_MARK.x; ilyan.y=TUT_MARK.y; ilyan.px=ilyan.x; ilyan.py=ilyan.y; ilyan.moved=true;
     G.tutorial=3;
-    const safa=heroes()[0]; safa.x=4; safa.y=4; safa.px=4; safa.py=4; safa.moved=true;
-    selectUnit(safa);
-    G.hover={x:5,y:4}; G.cursor={x:5,y:4}; refreshIntents(); refreshPreview();
+    selectUnit(ilyan);
+    const front=tutFront();
+    G.hover={x:front.x,y:front.y}; G.cursor={x:front.x,y:front.y};
+    refreshIntents(); refreshPreview();
+    log('✦ Refraction: sebagian damage menembus ke musuh di belakang!','#7bf1d3');
     G.banner=null;
   } else if(name==='victory'||name==='end'){
     startMission(1,false);

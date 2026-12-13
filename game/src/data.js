@@ -1,7 +1,7 @@
 // Prism Caravan: Shardfall Tactics — original data: classes, foes, missions, terrain.
 export const W = 1280, H = 800, COLS = 12, ROWS = 9, TILE = 56;
 export const BOARD = { x: 24, y: 88 };
-export const VERSION = 'v1.1';
+export const VERSION = 'v1.2';
 
 export const TERRAIN = {
   '.': { name: 'Glass sand', cost: 1, cover: 0, desc: 'Open ground.' },

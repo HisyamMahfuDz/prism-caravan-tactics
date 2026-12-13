@@ -1,4 +1,4 @@
-// Headless autotest for Prism Caravan v1.1 pure logic (tactics.js).
+// Headless autotest for Prism Caravan v1.2 pure logic (tactics.js).
 // Run: node tests/autotactics.mjs
 import { forecast, planIntent, planStillLegal, isFlanked, refractionTarget,
   applyBurn, UPGRADES, upgradeBonuses } from '../game/src/tactics.js';
@@ -143,6 +143,75 @@ function tilesAround(u, move) {
   }
   ok('sim battle terminates with a winner', rounds < 30 && (heroes.every(h=>h.dead) || foes.every(f=>f.dead)));
   console.log('sim rounds:', rounds, 'heroes left:', heroes.filter(h=>!h.dead).length);
+}
+
+// --- v1.2: tutorial alignment guarantees the refraction lesson ---
+{
+  // Exact staged layout: Ilyan (1,5) -> glowing tile (2,5), foes (4,5),(6,5)
+  // on mission-1 terrain (row5 '.^..,.,.r...').
+  const row5 = '.^..,.,.r...';
+  const terr5 = (x, y) => TERRAIN[y === 5 ? (row5[x] || '.') : '.'];
+  const ilyan = unit({ name:'Ilyan', side:'hero', kind:'mage', id:'mage', x:2, y:5, range:[1,3], dmg:12, hp:22, maxHp:22 });
+  const front = unit({ name:'Shardling', side:'foe', x:4, y:5, hp:16, maxHp:16 });
+  const back = unit({ name:'Shardling', side:'foe', x:6, y:5, hp:16, maxHp:16 });
+  const fc = forecast(ilyan, front, { terrainAt: terr5, units:[ilyan, front, back] });
+  ok('tutorial step3 forecast has REFRACT line', !!fc.refract && fc.mods.some(m => m.label.includes('REFRACT')));
+  ok('tutorial refraction half damage to back foe', fc.refract.target === back && fc.refract.dmg === Math.floor(fc.dmg/2));
+  // also aligned from the starting dune tile (shooting early still refracts)
+  const ilyanStart = { ...ilyan, x:1, y:5 };
+  const fc0 = forecast(ilyanStart, front, { terrainAt: terr5, units:[ilyanStart, front, back] });
+  ok('tutorial start tile also refracts (high ground)', !!fc0.refract && fc0.dmg === 15 && fc0.refract.dmg === 7);
+}
+
+// --- v1.2 risk check: 20 random forecast-vs-resolution, all modifiers ---
+{
+  let s = 987654321;
+  const rnd = () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff; };
+  let exact = 0;
+  for (let i = 0; i < 20; i++) {
+    const kind = ['mage','archer','melee'][i % 3];
+    const att = unit({ name:'A'+i, side:'hero', kind, id:kind, x:1+(i%3), y:1+(i%4),
+      range: kind==='melee' ? [1,1] : [1,3], dmg: 6+Math.floor(rnd()*10),
+      status: i%5===0 ? { slow:1 } : {} });
+    const def = unit({ name:'D'+i, side:'foe', boss: i%4===0,
+      x: att.x + (kind==='melee' ? 1 : 2), y: att.y, hp: 40, maxHp: 40 });
+    const behind = unit({ name:'B'+i, side:'foe', x: def.x+2, y: def.y, hp: 30, maxHp: 30 });
+    const flankAlly = unit({ name:'F'+i, side:'hero', x: def.x+1, y: def.y });
+    const units = [att, def, behind, ...(i%2===0 && kind==='melee' ? [flankAlly] : [])];
+    const fc = forecast(att, def, { terrainAt, units });
+    // resolution applies exactly the forecast numbers (main.js attack())
+    const hpBefore = def.hp, backBefore = behind.hp;
+    def.hp = Math.max(0, def.hp - fc.dmg);
+    if (fc.refract) behind.hp = Math.max(0, behind.hp - fc.refract.dmg);
+    if (def.hp === fc.hpAfter && hpBefore - def.hp === fc.dmg
+        && (!fc.refract || backBefore - behind.hp === fc.refract.dmg)
+        && fc.ko === (hpBefore - fc.dmg <= 0)) exact++;
+  }
+  ok('20/20 forecast == landed damage (flank/high/cover/boss/refract/slow)', exact === 20);
+}
+
+// --- v1.2 risk check: telegraph spoiled by kill / block -> replan ---
+{
+  const lancer = unit({ name:'Lancer', side:'foe', type:'lancer', x:6, y:3, move:5, dmg:11 });
+  const weak = unit({ name:'Tam', side:'hero', id:'scout', x:4, y:3, hp:6, maxHp:27 });
+  const tank = unit({ name:'Safa', side:'hero', id:'captain', x:5, y:3, hp:34, maxHp:34 });
+  const units = [lancer, weak, tank];
+  const ctx = { heroes:[weak,tank], foes:[lancer], units, tiles:tilesAround(lancer,5), terrainAt, round:1 };
+  const plan = planIntent(lancer, ctx);
+  ok('telegraph plan exists', !!plan && plan.target === weak);
+  // player kills the ATTACKER: plan illegal, dead foe never acts
+  lancer.dead = true;
+  ok('killed attacker plan illegal', !planStillLegal(plan, units));
+  lancer.dead = false;
+  // player blocks the destination tile: plan illegal, replan still produced
+  const blocker = unit({ name:'Blocker', side:'hero', x:plan.dest.x, y:plan.dest.y });
+  const units2 = [...units, blocker];
+  ok('blocked destination plan illegal', !planStillLegal(plan, units2));
+  const replan = planIntent(lancer, { ...ctx, heroes:[weak,tank,blocker], units:units2 });
+  ok('replan after spoil is produced', !!replan);
+  // player kills the TARGET: plan illegal
+  weak.dead = true;
+  ok('killed target plan illegal', !planStillLegal(plan, units));
 }
 
 console.log(`\n${pass} pass / ${fail} fail`);

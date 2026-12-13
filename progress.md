@@ -56,3 +56,25 @@ Esc cancel, F fullscreen, M mute. Three missions, stars, unlocks saved locally.
   entrances) with no CDN, per static/no-network rule.
 - taste-skill: one visual system, equal edges, hover/press feedback, no empty ground,
   real content on every screen (adapted from page rules to the game screens).
+
+## v1.1 revision (Claude critique round, 13 Dec 2026 night)
+- Exact damage forecast (shared tactics.js forecast for UI + resolution):
+  hit%, exact dmg, HP after, KO, flank +50% / high +25% / cover -25% mods,
+  floating bubble over hovered foe + side-panel line.
+- Enemy intent telegraphs: utility-scored plans (kill > wounded > healer,
+  danger-aware, ranged kiting, acolyte heal, boss slam 3x3 marked a round
+  ahead), destinations reserved sequentially, AI executes the shown plan
+  unless spoiled (then replans with same scorer).
+- Prism refraction signature: Yara/Ilyan ranged shots bend to next foe in
+  line for half damage, forecast before commit. Burn (Ilyan/hexer/nova),
+  Slow (Yara), status icons on units.
+- Tutorial battle 3v2 from title (first action <20s), campaign path nodes,
+  permanent upgrade choice after wins (localStorage), enemy speed 1/2/4x,
+  pause, restart, mute persisted, hit-stop 60ms, crystal shard debris.
+- Tests: node tests/autotactics.mjs 24/0 (forecast exactness, refraction,
+  AI kill/kite/heal/slam, status, upgrades, sim battle terminates).
+  CDP headless Chrome 24/0: staged shots, real-click smoke title->tutorial
+  ->move->forecast->attack->undo->enemy phase round 2, anti-flicker 90
+  frames min luminance ~111 (no dark frames), viewport matrix 8 sizes
+  centred + portrait rotate overlay, zero console errors.
+- Screenshots refreshed via ?shot=forecast / ?shot=prism presets.

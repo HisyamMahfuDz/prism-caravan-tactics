@@ -1,19 +1,19 @@
 // Prism Caravan: Shardfall Tactics — original data: classes, foes, missions, terrain.
 export const W = 1280, H = 800, COLS = 12, ROWS = 9, TILE = 56;
 export const BOARD = { x: 24, y: 88 };
-export const VERSION = 'v1.0';
+export const VERSION = 'v1.1';
 
 export const TERRAIN = {
   '.': { name: 'Glass sand', cost: 1, cover: 0, desc: 'Open ground.' },
   ',': { name: 'Old caravan road', cost: 1, cover: 0, desc: 'Packed road. Fast and exposed.' },
-  'f': { name: 'Palm grove', cost: 2, cover: 20, desc: 'Cover: attackers suffer -20% hit.' },
-  'b': { name: 'Salt brush', cost: 1, cover: 30, desc: 'Hidden: attackers suffer -30% hit.' },
-  '^': { name: 'High dune', cost: 2, cover: 10, high: true, desc: 'High ground: +1 range, +2 dmg, +10% hit.' },
+  'f': { name: 'Palm grove', cost: 2, cover: 20, desc: 'Cover: -20% enemy hit, -25% damage taken.' },
+  'b': { name: 'Salt brush', cost: 1, cover: 30, desc: 'Hidden: -30% enemy hit, -25% damage taken.' },
+  '^': { name: 'High dune', cost: 2, cover: 10, high: true, desc: 'High ground: +1 range, +25% dmg, +10% hit.' },
   '~': { name: 'Oasis water', cost: 99, cover: 0, block: true, desc: 'Too deep to cross.' },
   '#': { name: 'Prism crystal', cost: 99, cover: 0, block: true, desc: 'Impassable crystal. Blocks movement.' },
-  't': { name: 'Caravan tent', cost: 2, cover: 20, desc: 'Cover: attackers suffer -20% hit.' },
+  't': { name: 'Caravan tent', cost: 2, cover: 20, desc: 'Cover: -20% enemy hit, -25% damage taken.' },
   's': { name: 'Sun shrine', cost: 1, cover: 10, shrine: true, desc: 'Heals a hero standing here for 5 each round.' },
-  'r': { name: 'Ruin stones', cost: 2, cover: 20, desc: 'Cover: attackers suffer -20% hit.' },
+  'r': { name: 'Ruin stones', cost: 2, cover: 20, desc: 'Cover: -20% enemy hit, -25% damage taken.' },
 };
 
 export const HEROES = [

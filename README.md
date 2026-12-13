@@ -21,26 +21,30 @@ node serve.ts
 Opening `game/index.html` in desktop Chrome also works. On a phone, landscape is best;
 portrait shows a rotate prompt with a "Play anyway" option.
 
-## How it plays
+## How it plays (v1.1)
 
-- **Grid & terrain (12×9):** palm groves, ruins and tents give cover (−20% enemy hit),
-  salt brush hides you (−30%), high dunes grant +1 range and +2 damage, sun shrines heal,
-  oasis water and prism crystals block movement. Movement is pathfound with terrain costs.
-- **Heroes:** each moves once and acts once per round. Blue tiles = move range, red tiles =
-  attack range; hovering a foe previews hit % and damage. Every hero has a cooldown ability:
-  Crescent Cleave, Rain of Quills (cross volley), Prism Nova (3×3 blast), Sunwell (area
-  heal) and Mirage Step (teleport, then still act). Undo Move works until a hero acts.
-- **Turn order:** a speed-sorted bar across the top shows every living unit; player and
-  enemy phases alternate with banners, and the objective, round/par/limit and combat log
-  stay on screen.
-- **Enemy AI:** foes perceive the most tempting hero, path around terrain, keep their range
-  band if ranged, heal wounded kin (acolytes), hunt fragile targets (lancers), and the boss
-  Kharum slams a 3×3 shockwave every third round.
-- **Campaign:** three missions with unlocks, mini-map previews and 1–3 stars (win, no
-  losses, beat par). Win and defeat screens show rounds, kills, damage, healing and score.
-- **Controls:** mouse/touch plus keyboard — arrows/WASD move the cursor, Enter selects,
-  Tab cycles heroes, 1 arms the ability, Space/E ends the turn, Esc cancels, F fullscreen,
-  M mutes. Sound is synthesized with WebAudio; all art is drawn in code on one canvas.
+- **Forecast + enemy intent:** hovering a foe shows the *exact* damage that will land,
+  HP after, hit %, ☠ KO, and every modifier (flank +50%, high ground +25%, cover −25%).
+  ⚠ chips telegraph every enemy's plan — destination, victim, exact damage — and the AI
+  executes that same plan unless you spoil it. Kharum's 3×3 slam is marked a round ahead.
+- **Prism refraction:** Yara's and Ilyan's ranged shots bend through the first foe into
+  the next enemy in line for half damage, shown in the forecast before you commit.
+  Ilyan and hexers leave 🔥 Burn (3/round); Yara can ❄ Slow.
+- **Grid & terrain (12×9):** cover −20/30% enemy hit and −25% damage, high dunes +1 range
+  and +25% damage, sun shrines heal, water and crystals block. Pathfound movement.
+- **Heroes:** move once + act once per round, in any order; Undo (button or U) until they
+  act. Cooldown abilities: Crescent Cleave, Rain of Quills, Prism Nova (burns), Sunwell,
+  Mirage Step. Tutorial battle (3v2) teaches forecast/intent in one fight.
+- **Enemy AI (utility-scored):** takes kills, focuses the wounded, hunts the healer,
+  kites to safe tiles when ranged, heals kin, and weighs how much damage heroes can deal
+  back to its destination.
+- **Campaign:** three mission nodes on a caravan path, stars, unlocks, and a permanent
+  upgrade choice after each win (Vitality / Prism Edge / Dune Stride), saved locally.
+- **Controls:** mouse/touch plus keyboard — arrows/WASD, Enter, Tab, 1 ability, U undo,
+  X enemy-phase speed (1×/2×/4×), P pause, Space/E end turn, M mute (remembered),
+  F fullscreen. WebAudio synth; all art drawn in code on one canvas.
+- **Tests:** `node tests/autotactics.mjs` — forecast exactness, refraction, AI intent
+  (kill/kiting/heal/slam telegraph), status, upgrades, full-battle sim.
 
 ## Entry layout
 

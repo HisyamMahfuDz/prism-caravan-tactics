@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Prism Caravan: Shardfall Tactics v1.0</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Cpath d=%27M16 2 L26 28 L6 28 Z%27 fill=%27%2337c8d9%27/%3E%3C/svg%3E">
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#0b2a3a;font-family:Georgia,'Trebuchet MS',serif}
+  #wrap{position:fixed;inset:0;background:radial-gradient(120% 120% at 50% 20%,#175873 0%,#0b2a3a 55%,#061a26 100%)}
+  /* Fixed 1280x800 stage, absolutely centred, scaled from the container by ResizeObserver.
+     This is the Tidebound fix: never a tiny unreadable strip, always centred. */
+  #stage{position:absolute;left:50%;top:50%;width:1280px;height:800px;transform:translate(-50%,-50%) scale(1);transform-origin:center center}
+  #game{display:block;width:1280px;height:800px;border-radius:14px;box-shadow:0 24px 70px rgba(0,0,0,.55);touch-action:none;cursor:pointer}
+  #status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  #rotate{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(6,26,38,.88);z-index:10;padding:20px;box-sizing:border-box}
+  #rotate.show{display:flex}
+  #rotate .card{background:#fdf6e3;color:#17323f;border:4px solid #e4572e;border-radius:18px;padding:26px 28px;max-width:340px;text-align:center;box-shadow:0 18px 50px rgba(0,0,0,.5)}
+  #rotate h1{font-size:24px;margin:0 0 8px}
+  #rotate p{margin:0 0 18px;font-size:16px;line-height:1.45}
+  #rotate button{font:inherit;font-size:18px;font-weight:bold;background:#e4572e;color:#fff;border:0;border-radius:12px;padding:13px 26px;cursor:pointer}
+  #rotate button:active{transform:translateY(2px)}
+  @media (hover:none){ #game{box-shadow:none} }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="stage">
+    <canvas id="game" width="1280" height="800" aria-label="Prism Caravan Shardfall Tactics: turn based tactics on a crystal desert grid. Click a hero, click a blue tile to move, click a red foe to attack."></canvas>
+  </div>
+</div>
+<div id="rotate" role="dialog" aria-label="Rotate your phone">
+  <div class="card">
+    <h1>Putar HP ke landscape</h1>
+    <p>Rotate your phone sideways for the full tactics board — or keep playing right here.</p>
+    <button id="playAnyway" type="button">Play anyway</button>
+  </div>
+</div>
+<p id="status" role="status" aria-live="polite"></p>
+<script>
+  // Stage scaling + portrait overlay. Kept tiny and separate so the game loop never rebuilds DOM.
+  (function(){
+    var stage=document.getElementById('stage'), wrap=document.getElementById('wrap'), rotate=document.getElementById('rotate');
+    var dismissed=false;
+    document.getElementById('playAnyway').addEventListener('click',function(){dismissed=true;rotate.classList.remove('show');});
+    function fit(){
+      var w=wrap.clientWidth,h=wrap.clientHeight;
+      var s=Math.min(w/1280,h/800);
+      stage.style.transform='translate(-50%,-50%) scale('+s+')';
+      var portrait=h>w && w<760;
+      rotate.classList.toggle('show', portrait && !dismissed);
+      window.__stageScale=s;
+    }
+    new ResizeObserver(fit).observe(wrap);
+    window.addEventListener('orientationchange',function(){dismissed=false;setTimeout(fit,60);});
+    fit();
+  })();
+</script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
